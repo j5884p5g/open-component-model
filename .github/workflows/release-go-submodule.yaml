@@ -1,155 +1,101 @@
 name: Release Go Submodule
-
-on:
+'on':
   workflow_dispatch:
     inputs:
       path:
-        description: "Relative path to the Go submodule (e.g., module-a)"
+        description: Relative path to the Go submodule (e.g., module-a)
         required: true
         type: string
       bump:
-        description: "Bump Mode (major, minor, patch, none)"
+        description: Bump Mode (major, minor, patch, none)
         required: false
         type: string
-        default: "patch"
-        options: [patch, minor, major, none]
+        default: patch
+        options:
+        - patch
+        - minor
+        - major
+        - none
       suffix:
-        description: "optional suffix for the tag (e.g. alpha1 can lead to v0.0.0-alpha1)"
+        description: optional suffix for the tag (e.g. alpha1 can lead to v0.0.0-alpha1)
         required: false
         type: string
       dry_run:
-        description: "Perform a dry run without pushing tags"
+        description: Perform a dry run without pushing tags
         required: false
         default: true
         type: boolean
-
 permissions:
   contents: read
-
 jobs:
   version:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     outputs:
       new_tag: ${{ steps.version.outputs.new_tag }}
       changelog_b64: ${{ steps.changelog.outputs.changelog_b64 }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-
-      - name: Validate path exists
-        env:
-          INPUT_PATH: ${{ github.event.inputs.path }}
-        run: |
-          if [ ! -f "${INPUT_PATH}/go.mod" ]; then
-            echo "No go.mod found in ${INPUT_PATH}"
-            exit 1
-          fi
-
-      - name: Get latest tag
-        id: get_tag
-        env:
-          INPUT_PATH: ${{ github.event.inputs.path }}
-        run: |
-          path="${INPUT_PATH}"
-          suffix=$(basename "$path")
-          major_version=$(echo "$suffix" | sed -n 's/^v\([0-9][0-9]*\)$/\1/p')
-
-          if [ -n "$major_version" ]; then
-            tag_path="${path%/v$major_version}"
-          else
-            tag_path="$path"
-          fi
-
-          prefix="${tag_path}/v"
-          latest=$(git tag --list "${prefix}[0-9]*" | sort -V | tail -n1 || echo "")
-          if [ -z "$latest" ]; then
-            latest_commit=$(git rev-list --max-parents=0 HEAD)
-            if [ -n "$major_version" ]; then
-              version="${major_version}.0.0"
-            else
-              version="0.0.0"
-            fi
-          else
-            latest_commit=$(git rev-list -n 1 "$latest")
-            version=${latest#${prefix}}
-          fi
-
-          echo "latest_commit=$latest_commit" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag_path=$tag_path" >> "$GITHUB_OUTPUT"
-
-      - name: Calculate new version
-        id: version
-        env:
-          PREV_VERSION: ${{ steps.get_tag.outputs.version }}
-          INPUT_BUMP: ${{ github.event.inputs.bump }}
-          INPUT_SUFFIX: ${{ github.event.inputs.suffix }}
-          TAG_PATH: ${{ steps.get_tag.outputs.tag_path }}
-        run: |
-          version="${PREV_VERSION}"
-          bump="${INPUT_BUMP}"
-          clean_version=$(echo "$version" | sed -E 's/^v//' | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*$/\1/')
-          major=$(echo "$clean_version" | cut -d. -f1)
-          minor=$(echo "$clean_version" | cut -d. -f2)
-          patch=$(echo "$clean_version" | cut -d. -f3)
-
-          major=${major:-0}
-          minor=${minor:-0}
-          patch=${patch:-0}
-
-          case "$bump" in
-            major) major=$((major + 1)); minor=0; patch=0 ;;
-            minor) minor=$((minor + 1)); patch=0 ;;
-            patch) patch=$((patch + 1)) ;;
-            none) ;;
-            *) echo "Invalid bump: $bump"; exit 1 ;;
-          esac
-
-          new_tag="${TAG_PATH}/v${major}.${minor}.${patch}"
-
-          if [ -n "${INPUT_SUFFIX}" ]; then
-            new_tag="${new_tag}-${INPUT_SUFFIX}"
-          fi
-
-          echo "new_tag=$new_tag" >> "$GITHUB_OUTPUT"
-
-      - name: Build changelog
-        id: changelog
-        env:
-          FROM_COMMIT: ${{ steps.get_tag.outputs.latest_commit }}
-          INPUT_PATH: ${{ github.event.inputs.path }}
-          NEW_TAG: ${{ steps.version.outputs.new_tag }}
-        run: |
-          from="${FROM_COMMIT}"
-          to=HEAD
-          path="${INPUT_PATH}"
-
-          log=$(git log --pretty=format:"- %s (%h)" "$from".."$to" -- "$path" || true)
-
-          if [ -z "$log" ]; then
-            log="No changes"
-          fi
-
-          msg="Release ${NEW_TAG}"$'\n\n'"$log"
-
-          encoded=$(printf "%s" "$msg" | base64 -w0)
-          echo "changelog_b64=$encoded" >> "$GITHUB_OUTPUT"
-
-      - name: Summarize
-        env:
-          NEW_TAG: ${{ steps.version.outputs.new_tag }}
-          CHANGELOG_B64: ${{ steps.changelog.outputs.changelog_b64 }}
-        run: |
-          echo "## Dry run – would create tag:" >> "$GITHUB_STEP_SUMMARY"
-          echo "${NEW_TAG}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "### Changelog" >> "$GITHUB_STEP_SUMMARY"
-          echo "${CHANGELOG_B64}" | base64 -d >> "$GITHUB_STEP_SUMMARY"
-
+    - name: Checkout
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        fetch-depth: 0
+        fetch-tags: true
+        persist-credentials: false
+    - name: Validate path exists
+      env:
+        INPUT_PATH: ${{ github.event.inputs.path }}
+      run: "if [ ! -f \"${INPUT_PATH}/go.mod\" ]; then\n  echo \"No go.mod found in\
+        \ ${INPUT_PATH}\"\n  exit 1\nfi\n"
+    - name: Get latest tag
+      id: get_tag
+      env:
+        INPUT_PATH: ${{ github.event.inputs.path }}
+      run: "path=\"${INPUT_PATH}\"\nsuffix=$(basename \"$path\")\nmajor_version=$(echo\
+        \ \"$suffix\" | sed -n 's/^v\\([0-9][0-9]*\\)$/\\1/p')\n\nif [ -n \"$major_version\"\
+        \ ]; then\n  tag_path=\"${path%/v$major_version}\"\nelse\n  tag_path=\"$path\"\
+        \nfi\n\nprefix=\"${tag_path}/v\"\nlatest=$(git tag --list \"${prefix}[0-9]*\"\
+        \ | sort -V | tail -n1 || echo \"\")\nif [ -z \"$latest\" ]; then\n  latest_commit=$(git\
+        \ rev-list --max-parents=0 HEAD)\n  if [ -n \"$major_version\" ]; then\n \
+        \   version=\"${major_version}.0.0\"\n  else\n    version=\"0.0.0\"\n  fi\n\
+        else\n  latest_commit=$(git rev-list -n 1 \"$latest\")\n  version=${latest#${prefix}}\n\
+        fi\n\necho \"latest_commit=$latest_commit\" >> \"$GITHUB_OUTPUT\"\necho \"\
+        version=$version\" >> \"$GITHUB_OUTPUT\"\necho \"tag_path=$tag_path\" >> \"\
+        $GITHUB_OUTPUT\"\n"
+    - name: Calculate new version
+      id: version
+      env:
+        PREV_VERSION: ${{ steps.get_tag.outputs.version }}
+        INPUT_BUMP: ${{ github.event.inputs.bump }}
+        INPUT_SUFFIX: ${{ github.event.inputs.suffix }}
+        TAG_PATH: ${{ steps.get_tag.outputs.tag_path }}
+      run: "version=\"${PREV_VERSION}\"\nbump=\"${INPUT_BUMP}\"\nclean_version=$(echo\
+        \ \"$version\" | sed -E 's/^v//' | sed -E 's/^([0-9]+\\.[0-9]+\\.[0-9]+).*$/\\\
+        1/')\nmajor=$(echo \"$clean_version\" | cut -d. -f1)\nminor=$(echo \"$clean_version\"\
+        \ | cut -d. -f2)\npatch=$(echo \"$clean_version\" | cut -d. -f3)\n\nmajor=${major:-0}\n\
+        minor=${minor:-0}\npatch=${patch:-0}\n\ncase \"$bump\" in\n  major) major=$((major\
+        \ + 1)); minor=0; patch=0 ;;\n  minor) minor=$((minor + 1)); patch=0 ;;\n\
+        \  patch) patch=$((patch + 1)) ;;\n  none) ;;\n  *) echo \"Invalid bump: $bump\"\
+        ; exit 1 ;;\nesac\n\nnew_tag=\"${TAG_PATH}/v${major}.${minor}.${patch}\"\n\
+        \nif [ -n \"${INPUT_SUFFIX}\" ]; then\n  new_tag=\"${new_tag}-${INPUT_SUFFIX}\"\
+        \nfi\n\necho \"new_tag=$new_tag\" >> \"$GITHUB_OUTPUT\"\n"
+    - name: Build changelog
+      id: changelog
+      env:
+        FROM_COMMIT: ${{ steps.get_tag.outputs.latest_commit }}
+        INPUT_PATH: ${{ github.event.inputs.path }}
+        NEW_TAG: ${{ steps.version.outputs.new_tag }}
+      run: "from=\"${FROM_COMMIT}\"\nto=HEAD\npath=\"${INPUT_PATH}\"\n\nlog=$(git\
+        \ log --pretty=format:\"- %s (%h)\" \"$from\"..\"$to\" -- \"$path\" || true)\n\
+        \nif [ -z \"$log\" ]; then\n  log=\"No changes\"\nfi\n\nmsg=\"Release ${NEW_TAG}\"\
+        $'\\n\\n'\"$log\"\n\nencoded=$(printf \"%s\" \"$msg\" | base64 -w0)\necho\
+        \ \"changelog_b64=$encoded\" >> \"$GITHUB_OUTPUT\"\n"
+    - name: Summarize
+      env:
+        NEW_TAG: ${{ steps.version.outputs.new_tag }}
+        CHANGELOG_B64: ${{ steps.changelog.outputs.changelog_b64 }}
+      run: "echo \"## Dry run \u2013 would create tag:\" >> \"$GITHUB_STEP_SUMMARY\"\
+        \necho \"${NEW_TAG}\" >> \"$GITHUB_STEP_SUMMARY\"\necho \"\" >> \"$GITHUB_STEP_SUMMARY\"\
+        \necho \"### Changelog\" >> \"$GITHUB_STEP_SUMMARY\"\necho \"${CHANGELOG_B64}\"\
+        \ | base64 -d >> \"$GITHUB_STEP_SUMMARY\"\n"
   release:
     if: ${{ inputs.dry_run == false }}
     needs: version
@@ -158,44 +104,51 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          persist-credentials: false
-      - name: Generate token
-        id: token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
-        with:
-          app-id: ${{ secrets.OCMBOT_APP_ID }}
-          private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
-      - name: Setup git config
-        run: |
-          git config user.name "GitHub Actions Bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+    - name: Checkout
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - name: Generate token
+      id: token
+      uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+      with:
+        app-id: ${{ secrets.OCMBOT_APP_ID }}
+        private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
+    - name: Setup git config
+      run: 'git config user.name "GitHub Actions Bot"
 
-      - name: Create and Push Tag
-        env:
-          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
-          NEW_TAG: ${{ needs.version.outputs.new_tag }}
-          CHANGELOG_B64: ${{ needs.version.outputs.changelog_b64 }}
-        run: |
-          tag="${NEW_TAG}"
-          msg=$(echo "${CHANGELOG_B64}" | base64 -d)
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          printf "%s\n" "$msg" > .tagmsg
-          git tag -a "$tag" -F .tagmsg
-          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push origin "$tag"
+        '
+    - name: Create and Push Tag
+      env:
+        GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+        NEW_TAG: ${{ needs.version.outputs.new_tag }}
+        CHANGELOG_B64: ${{ needs.version.outputs.changelog_b64 }}
+      run: 'tag="${NEW_TAG}"
 
+        msg=$(echo "${CHANGELOG_B64}" | base64 -d)
+
+
+        printf "%s\n" "$msg" > .tagmsg
+
+        git tag -a "$tag" -F .tagmsg
+
+        git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+        git push origin "$tag"
+
+        '
   build:
     name: Build Helm Plugin for ${{ needs.version.outputs.new_tag }}
     if: ${{ contains(needs.version.outputs.new_tag, 'bindings/go/helm') }}
-    needs: [ version, release ]
+    needs:
+    - version
+    - release
     uses: ./.github/workflows/publish-helminput-plugin-component.yaml
     permissions:
-      # write is now requested because the helminput flow also triggers the registry update.
       contents: write
       id-token: write
       attestations: write
