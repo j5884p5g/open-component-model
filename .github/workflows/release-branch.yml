@@ -1,98 +1,58 @@
 name: Create OCM Release Branch
-
-on:
+'on':
   workflow_dispatch:
     inputs:
       target_branch:
-        description: 'Branch to cut to, must match regex releases/v0.[0-9]+'
+        description: Branch to cut to, must match regex releases/v0.[0-9]+
         required: true
       source_branch:
-        description: 'Branch to cut from (default main)'
+        description: Branch to cut from (default main)
         required: false
-        default: 'main'
-
+        default: main
 permissions:
   contents: read
-
 jobs:
   create-release-branch:
-    name: Create Release Branch from ${{ github.event.inputs.source_branch }} to ${{ github.event.inputs.target_branch }}
-    runs-on: ubuntu-24.04-arm
-
+    name: Create Release Branch from ${{ github.event.inputs.source_branch }} to ${{
+      github.event.inputs.target_branch }}
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Generate App Token
-        id: get_token
-        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
-        with:
-          app-id: ${{ secrets.OCMBOT_APP_ID }}
-          private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
-          permission-contents: write
-
-      - name: Create release branch
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
-          SOURCE_BRANCH: ${{ github.event.inputs.source_branch }}
-        with:
-          github-token: ${{ steps.get_token.outputs.token }}
-          script: |
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const target = process.env.TARGET_BRANCH.trim();
-            let source = process.env.SOURCE_BRANCH.trim();
-
-            const regex = /^releases\/v0\.[0-9]+$/;
-            if (!regex.test(target)) {
-              core.setFailed(`Invalid branch name '${target}'. Must match regex '${regex.toString()}'`);
-              return;
-            }
-
-            // Remove possible refs/heads/ prefix if present
-            source = source.replace(/^refs\/heads\//, '');
-
-            core.info(`Source branch: ${source}`);
-            core.info(`Target branch: ${target}`);
-
-            // Check if target branch exists
-            try {
-              await github.rest.repos.getBranch({ owner, repo, branch: target });
-              core.summary.addHeading('Release Branch Already Exists', 3);
-              core.summary.addRaw(`Branch \`${target}\` already exists. No branch was created.`);
-              await core.summary.write();
-              core.setFailed(`Branch '${target}' already exists. No branch was created.`);
-              return;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-
-            // Get source branch SHA
-            const { data: ref } = await github.rest.git.getRef({
-              owner,
-              repo,
-              ref: `heads/${source}`,
-            });
-            const sha = ref.object.sha;
-
-            // Create new branch
-            await github.rest.git.createRef({
-              owner,
-              repo,
-              ref: `refs/heads/${target}`,
-              sha,
-            });
-
-            core.summary.addHeading('Release Branch Created');
-            core.summary.addTable([
-              ['Source Branch', source],
-              ['Target Branch', target],
-              ['Commit SHA', sha],
-            ]);
-            await core.summary.write();
-
-            core.info(`✅ Created '${target}' from '${source}' at commit ${sha}.`);
+    - name: Checkout repository
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Generate App Token
+      id: get_token
+      uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3
+      with:
+        app-id: ${{ secrets.OCMBOT_APP_ID }}
+        private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
+        permission-contents: write
+    - name: Create release branch
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      env:
+        TARGET_BRANCH: ${{ github.event.inputs.target_branch }}
+        SOURCE_BRANCH: ${{ github.event.inputs.source_branch }}
+      with:
+        github-token: ${{ steps.get_token.outputs.token }}
+        script: "const owner = context.repo.owner;\nconst repo = context.repo.repo;\n\
+          const target = process.env.TARGET_BRANCH.trim();\nlet source = process.env.SOURCE_BRANCH.trim();\n\
+          \nconst regex = /^releases\\/v0\\.[0-9]+$/;\nif (!regex.test(target)) {\n\
+          \  core.setFailed(`Invalid branch name '${target}'. Must match regex '${regex.toString()}'`);\n\
+          \  return;\n}\n\n// Remove possible refs/heads/ prefix if present\nsource\
+          \ = source.replace(/^refs\\/heads\\//, '');\n\ncore.info(`Source branch:\
+          \ ${source}`);\ncore.info(`Target branch: ${target}`);\n\n// Check if target\
+          \ branch exists\ntry {\n  await github.rest.repos.getBranch({ owner, repo,\
+          \ branch: target });\n  core.summary.addHeading('Release Branch Already\
+          \ Exists', 3);\n  core.summary.addRaw(`Branch \\`${target}\\` already exists.\
+          \ No branch was created.`);\n  await core.summary.write();\n  core.setFailed(`Branch\
+          \ '${target}' already exists. No branch was created.`);\n  return;\n} catch\
+          \ (error) {\n  if (error.status !== 404) throw error;\n}\n\n// Get source\
+          \ branch SHA\nconst { data: ref } = await github.rest.git.getRef({\n  owner,\n\
+          \  repo,\n  ref: `heads/${source}`,\n});\nconst sha = ref.object.sha;\n\n\
+          // Create new branch\nawait github.rest.git.createRef({\n  owner,\n  repo,\n\
+          \  ref: `refs/heads/${target}`,\n  sha,\n});\n\ncore.summary.addHeading('Release\
+          \ Branch Created');\ncore.summary.addTable([\n  ['Source Branch', source],\n\
+          \  ['Target Branch', target],\n  ['Commit SHA', sha],\n]);\nawait core.summary.write();\n\
+          \ncore.info(`\u2705 Created '${target}' from '${source}' at commit ${sha}.`);\n"
