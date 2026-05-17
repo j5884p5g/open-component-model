@@ -1,161 +1,113 @@
 name: Pull Request
-# pull_request_target is required to allow labeling on fork PRs (needs write access).
-# No PR code is executed — only the base repository's labeler config is read.
-on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] intentional: no PR code executed, only base repo config read
-    # make sure that when the PR changes, we also update
+'on':
+  pull_request_target:
     types:
-      - opened
-      - edited
-      - synchronize
-      - reopened
-
+    - opened
+    - edited
+    - synchronize
+    - reopened
 permissions:
   contents: read
-
 jobs:
   conventional-commit-labeler:
     name: Label PR based on Conventional Commit Specification
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          TYPE_TO_LABEL: |
-            {
-              "feat":"kind/feature",
-              "fix":"kind/bugfix",
-              "chore":"kind/chore",
-              "docs":"area/documentation",
-              "test":"area/testing",
-              "perf":"area/performance"
-            }
-          SCOPE_TO_LABEL: |
-            {
-              "deps":"kind/dependency"
-            }
-          BREAKING_CHANGE_LABEL: "!BREAKING-CHANGE!"
-        with:
-          script: |
-            console.log("Verify that the PR title follows the Conventional Commit format");
-
-            // Parse mappings from environment variables
-            const typeToLabel = JSON.parse(process.env.TYPE_TO_LABEL);
-            const scopeToLabel = JSON.parse(process.env.SCOPE_TO_LABEL);
-            console.log("Type-to-Label Mapping:", typeToLabel);
-            console.log("Scope-to-Label Mapping:", scopeToLabel);
-
-            // Dynamically generate allowed types
-            const allowedTypes = Object.keys(typeToLabel).join('|');
-            console.log(`Allowed Types: ${allowedTypes}`);
-            
-            const prTitle = context.payload.pull_request.title;
-            console.log(`PR Title: ${prTitle}`);
-            
-            // We know this regex looks scary, but it's just to match the Conventional Commit format
-            // It parses out a Title into several named regex groups, which we can use to extract various semantic patterns:
-            // - type: The type of change (feat, fix, etc.)
-            // - scope: The scope of the change (optional and set in brackets)
-            // - breaking: A flag to indicate a breaking change (!)
-            // - subject: The subject of the change
-            // Example: feat(scope)!: add new feature
-            //          ^^^^ ^^^^^ ^  ^^^^^^^^^^^^^^^
-            //          type scope    subject
-            const regex = new RegExp(
-            `^(((Initial commit)|(Merge [^\\r\\n]+(\\s)[^\\r\\n]+((\\s)((\\s)[^\\r\\n]+)+)*(\\s)?)|^((?<type>${allowedTypes})(\\((?<scope>[\\w\\-]+)\\))?(?<breaking>!?): (?<subject>[^\\r\\n]+((\\s)((\\s)[^\\r\\n]+)+)*))(\\s)?)$)`
-            );
-            console.log(`Regex: ${regex}`);
-  
-            const match = prTitle.match(regex);
-            console.log(`Match: ${match != null}`);
-            
-            if (match && match.groups) {
-              const { type, scope, breaking } = match.groups;
-
-              // Initialize labels array
-              const labels = [];
-            
-              if (breaking) {
-                console.log("Adding breaking change label");
-                labels.push(process.env.BREAKING_CHANGE_LABEL);
-              }
-
-              // Add type-based label
-              if (type && typeToLabel[type]) {
-                labels.push(typeToLabel[type]);
-              } else {
-                console.log(`No label found for type: ${type}`);
-              }
-
-              // Add scope-based label if scope exists
-              if (scope && scopeToLabel[scope]) {
-                labels.push(scopeToLabel[scope]);
-              } else if (scope) {
-                console.log(`No label found for scope: ${scope}`);
-              }
-
-              if (labels.length > 0) {
-                console.log(`Adding labels: ${labels}`);
-                await github.rest.issues.addLabels({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: context.payload.pull_request.number,
-                  labels: labels,
-                });
-              } else {
-                console.log("No labels to add.");
-              }
-            } else {
-              console.log("Invalid PR title format. Make sure you named the PR after the specification at https://www.conventionalcommits.org/en/v1.0.0/#specification. Exiting...");
-              process.exit(1);
-            }
+    - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      env:
+        TYPE_TO_LABEL: "{\n  \"feat\":\"kind/feature\",\n  \"fix\":\"kind/bugfix\"\
+          ,\n  \"chore\":\"kind/chore\",\n  \"docs\":\"area/documentation\",\n  \"\
+          test\":\"area/testing\",\n  \"perf\":\"area/performance\"\n}\n"
+        SCOPE_TO_LABEL: "{\n  \"deps\":\"kind/dependency\"\n}\n"
+        BREAKING_CHANGE_LABEL: '!BREAKING-CHANGE!'
+      with:
+        script: "console.log(\"Verify that the PR title follows the Conventional Commit\
+          \ format\");\n\n// Parse mappings from environment variables\nconst typeToLabel\
+          \ = JSON.parse(process.env.TYPE_TO_LABEL);\nconst scopeToLabel = JSON.parse(process.env.SCOPE_TO_LABEL);\n\
+          console.log(\"Type-to-Label Mapping:\", typeToLabel);\nconsole.log(\"Scope-to-Label\
+          \ Mapping:\", scopeToLabel);\n\n// Dynamically generate allowed types\n\
+          const allowedTypes = Object.keys(typeToLabel).join('|');\nconsole.log(`Allowed\
+          \ Types: ${allowedTypes}`);\n\nconst prTitle = context.payload.pull_request.title;\n\
+          console.log(`PR Title: ${prTitle}`);\n\n// We know this regex looks scary,\
+          \ but it's just to match the Conventional Commit format\n// It parses out\
+          \ a Title into several named regex groups, which we can use to extract various\
+          \ semantic patterns:\n// - type: The type of change (feat, fix, etc.)\n\
+          // - scope: The scope of the change (optional and set in brackets)\n// -\
+          \ breaking: A flag to indicate a breaking change (!)\n// - subject: The\
+          \ subject of the change\n// Example: feat(scope)!: add new feature\n// \
+          \         ^^^^ ^^^^^ ^  ^^^^^^^^^^^^^^^\n//          type scope    subject\n\
+          const regex = new RegExp(\n`^(((Initial commit)|(Merge [^\\\\r\\\\n]+(\\\
+          \\s)[^\\\\r\\\\n]+((\\\\s)((\\\\s)[^\\\\r\\\\n]+)+)*(\\\\s)?)|^((?<type>${allowedTypes})(\\\
+          \\((?<scope>[\\\\w\\\\-]+)\\\\))?(?<breaking>!?): (?<subject>[^\\\\r\\\\\
+          n]+((\\\\s)((\\\\s)[^\\\\r\\\\n]+)+)*))(\\\\s)?)$)`\n);\nconsole.log(`Regex:\
+          \ ${regex}`);\n\nconst match = prTitle.match(regex);\nconsole.log(`Match:\
+          \ ${match != null}`);\n\nif (match && match.groups) {\n  const { type, scope,\
+          \ breaking } = match.groups;\n\n  // Initialize labels array\n  const labels\
+          \ = [];\n\n  if (breaking) {\n    console.log(\"Adding breaking change label\"\
+          );\n    labels.push(process.env.BREAKING_CHANGE_LABEL);\n  }\n\n  // Add\
+          \ type-based label\n  if (type && typeToLabel[type]) {\n    labels.push(typeToLabel[type]);\n\
+          \  } else {\n    console.log(`No label found for type: ${type}`);\n  }\n\
+          \n  // Add scope-based label if scope exists\n  if (scope && scopeToLabel[scope])\
+          \ {\n    labels.push(scopeToLabel[scope]);\n  } else if (scope) {\n    console.log(`No\
+          \ label found for scope: ${scope}`);\n  }\n\n  if (labels.length > 0) {\n\
+          \    console.log(`Adding labels: ${labels}`);\n    await github.rest.issues.addLabels({\n\
+          \      owner: context.repo.owner,\n      repo: context.repo.repo,\n    \
+          \  issue_number: context.payload.pull_request.number,\n      labels: labels,\n\
+          \    });\n  } else {\n    console.log(\"No labels to add.\");\n  }\n} else\
+          \ {\n  console.log(\"Invalid PR title format. Make sure you named the PR\
+          \ after the specification at https://www.conventionalcommits.org/en/v1.0.0/#specification.\
+          \ Exiting...\");\n  process.exit(1);\n}\n"
   labeler:
-    needs: [conventional-commit-labeler]
+    needs:
+    - conventional-commit-labeler
     name: Label PR based on Config
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          sparse-checkout: |
-            .github/config/labeler.yml
-          persist-credentials: false
-      - uses: actions/labeler@f27b608878404679385c85cfa523b85ccb86e213 # v6
-        with:
-          configuration-path: .github/config/labeler.yml
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        sparse-checkout: '.github/config/labeler.yml
+
+          '
+        persist-credentials: false
+    - uses: actions/labeler@f27b608878404679385c85cfa523b85ccb86e213
+      with:
+        configuration-path: .github/config/labeler.yml
   size-labeler:
-    # codelytv/pr-size-labeler Dockerfile downloads x86_64-only docpars binary.
     runs-on: ubuntu-latest
     name: Label PR based on size
     permissions:
       issues: write
       pull-requests: write
     steps:
-      - uses: codelytv/pr-size-labeler@095a41fca88b8764fd9e008ad269bcdb82bb38b9 # v1
-        with:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          xs_label: 'size/xs'
-          xs_max_size: '10'
-          s_label: 'size/s'
-          s_max_size: '100'
-          m_label: 'size/m'
-          m_max_size: '500'
-          l_label: 'size/l'
-          l_max_size: '10000'
-          xl_label: 'size/xl'
-          fail_if_xl: 'false'
-          message_if_xl: >
-            This PR exceeds the recommended size of 10000 lines.
-            Please make sure you are NOT addressing multiple issues with one PR.
-            Note this PR might be rejected due to its size.
-          # github_api_url: 'api.github.com'
-          # files_to_ignore: ''
+    - uses: codelytv/pr-size-labeler@095a41fca88b8764fd9e008ad269bcdb82bb38b9
+      with:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        xs_label: size/xs
+        xs_max_size: '10'
+        s_label: size/s
+        s_max_size: '100'
+        m_label: size/m
+        m_max_size: '500'
+        l_label: size/l
+        l_max_size: '10000'
+        xl_label: size/xl
+        fail_if_xl: 'false'
+        message_if_xl: 'This PR exceeds the recommended size of 10000 lines. Please
+          make sure you are NOT addressing multiple issues with one PR. Note this
+          PR might be rejected due to its size.
+
+          '
   verify-labels:
-    needs: [labeler, size-labeler, conventional-commit-labeler]
+    needs:
+    - labeler
+    - size-labeler
+    - conventional-commit-labeler
     uses: ./.github/workflows/verify-labels.yaml
     permissions:
       pull-requests: read
