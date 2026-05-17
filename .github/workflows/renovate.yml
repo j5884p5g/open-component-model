@@ -1,107 +1,103 @@
 name: Renovate OCM
-on:
+'on':
   schedule:
-    - cron: '0 0 * * *' # At 00:0, every day
+  - cron: 0 0 * * *
   workflow_dispatch:
     inputs:
       repoCache:
-        description: 'Reset or disable the cache?'
+        description: Reset or disable the cache?
         type: choice
         default: enabled
-        options: [ enabled, disabled, reset ]
+        options:
+        - enabled
+        - disabled
+        - reset
   push:
     branches:
-      - main
+    - main
   pull_request:
     branches:
-      - main
+    - main
     paths:
-      - .github/renovate.json5
-      - .github/workflows/renovate.yml
-
+    - .github/renovate.json5
+    - .github/workflows/renovate.yml
 permissions:
   contents: read
-
 env:
   cache_archive: renovate_cache.tar.gz
   cache_dir: /tmp/renovate/cache/renovate/repository
   cache_key: renovate-cache
   RENOVATE_CONFIG_FILE: .github/renovate.json5
-
 jobs:
   renovate:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          sparse-checkout:
-            ${{ env.RENOVATE_CONFIG_FILE }}
-          persist-credentials: false
+    - name: Checkout
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        sparse-checkout: ${{ env.RENOVATE_CONFIG_FILE }}
+        persist-credentials: false
+    - name: Restore renovate cache artifact
+      if: ${{ github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled'
+        }}
+      uses: dawidd6/action-download-artifact@8305c0f1062bb0d184d09ef4493ecb9288447732
+      continue-on-error: true
+      with:
+        name: ${{ env.cache_key }}
+        path: cache-download
+    - name: Extract renovate cache
+      if: ${{ github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled'
+        }}
+      run: "set -euxo pipefail\nif [ ! -d cache-download ]; then\n  echo \"No cache\
+        \ found.\"\n  exit 0\nfi\nmkdir -p \"$cache_dir\"\ntar -xzf \"cache-download/${cache_archive}\"\
+        \ -C \"$cache_dir\"\nsudo chown -R 12021:0 /tmp/renovate/\nls -R \"$cache_dir\"\
+        \ || true\n"
+    - if: ${{ github.event_name != 'pull_request' && github.repository_owner == 'open-component-model'
+        }}
+      id: generate_token
+      uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3
+      with:
+        app-id: ${{ secrets.OCMBOT_APP_ID }}
+        private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
+    - name: Ensure Dry-Run on Pull Requests
+      if: ${{ github.event_name == 'pull_request' }}
+      run: echo "RENOVATE_DRY_RUN=extract" >> $GITHUB_ENV
+    - name: Run
+      uses: renovatebot/github-action@eb932558ad942cccfd8211cf535f17ff183a9f74
+      with:
+        env-regex: '^(?:RENOVATE_\w+|LOG_LEVEL|GITHUB_COM_TOKEN|GONOPROXY|GOPRIVATE|NODE_OPTIONS|(?:HTTPS?|NO)_PROXY|(?:https?|no)_proxy)$
 
-      # Restore previous cache artifact if enabled
-      - name: Restore renovate cache artifact
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled' }}
-        uses: dawidd6/action-download-artifact@8305c0f1062bb0d184d09ef4493ecb9288447732 # v20
-        continue-on-error: true
-        with:
-          name: ${{ env.cache_key }}
-          path: cache-download
+          '
+        token: ${{ steps.generate_token.outputs.token || secrets.GITHUB_TOKEN }}
+      env:
+        GONOPROXY: ocm.software/open-component-model/*
+        GOPRIVATE: ocm.software/open-component-model/*
+        RENOVATE_ONBOARDING: 'false'
+        RENOVATE_USERNAME: ocmbot[bot]
+        RENOVATE_PLATFORM: github
+        RENOVATE_PLATFORM_COMMIT: 'true'
+        RENOVATE_REPOSITORIES: ${{ github.repository }}
+        RENOVATE_REPOSITORY_CACHE: ${{ github.event_name == 'workflow_dispatch' &&
+          inputs.repoCache || 'enabled' }}
+        RENOVATE_ALLOWED_ENV: GONOPROXY,GOPRIVATE
+        RENOVATE_ALLOWED_COMMANDS: '^./.github/scripts/renovate-post-upgrade.sh$
 
-      - name: Extract renovate cache
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled' }}
-        run: |
-          set -euxo pipefail
-          if [ ! -d cache-download ]; then
-            echo "No cache found."
-            exit 0
-          fi
-          mkdir -p "$cache_dir"
-          tar -xzf "cache-download/${cache_archive}" -C "$cache_dir"
-          sudo chown -R 12021:0 /tmp/renovate/
-          ls -R "$cache_dir" || true
+          '
+    - name: Compress renovate cache
+      if: ${{ env.RENOVATE_DRY_RUN == '' && (github.event_name != 'workflow_dispatch'
+        || inputs.repoCache != 'disabled') }}
+      run: 'set -euxo pipefail
 
-      - if: ${{ github.event_name != 'pull_request' && github.repository_owner == 'open-component-model' }}
-        id: generate_token
-        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
-        with:
-          app-id: ${{ secrets.OCMBOT_APP_ID }}
-          private-key: ${{ secrets.OCMBOT_PRIV_KEY }}
+        ls "$cache_dir" || true
 
-      - name: Ensure Dry-Run on Pull Requests
-        if: ${{ github.event_name == 'pull_request' }}
-        run: echo "RENOVATE_DRY_RUN=extract" >> $GITHUB_ENV
+        tar -czvf "$cache_archive" -C "$cache_dir" .
 
-      - name: Run
-        uses: renovatebot/github-action@eb932558ad942cccfd8211cf535f17ff183a9f74 # v46.1.9
-        with:
-          env-regex: |
-            ^(?:RENOVATE_\w+|LOG_LEVEL|GITHUB_COM_TOKEN|GONOPROXY|GOPRIVATE|NODE_OPTIONS|(?:HTTPS?|NO)_PROXY|(?:https?|no)_proxy)$
-          token: ${{ steps.generate_token.outputs.token || secrets.GITHUB_TOKEN }}
-        env:
-          GONOPROXY: 'ocm.software/open-component-model/*'
-          GOPRIVATE: 'ocm.software/open-component-model/*'
-          RENOVATE_ONBOARDING: 'false'
-          RENOVATE_USERNAME: 'ocmbot[bot]'
-          RENOVATE_PLATFORM: 'github'
-          RENOVATE_PLATFORM_COMMIT: 'true'
-          RENOVATE_REPOSITORIES: "${{ github.repository }}"
-          RENOVATE_REPOSITORY_CACHE: ${{ github.event_name == 'workflow_dispatch' && inputs.repoCache || 'enabled' }}
-          RENOVATE_ALLOWED_ENV: 'GONOPROXY,GOPRIVATE'
-          RENOVATE_ALLOWED_COMMANDS: |
-            ^./.github/scripts/renovate-post-upgrade.sh$
-
-      - name: Compress renovate cache
-        if: ${{ env.RENOVATE_DRY_RUN == '' && (github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled') }}
-        run: |
-          set -euxo pipefail
-          ls "$cache_dir" || true
-          tar -czvf "$cache_archive" -C "$cache_dir" .
-
-      - name: Upload renovate cache artifact
-        if: ${{ env.RENOVATE_DRY_RUN == '' && (github.event_name != 'workflow_dispatch' || inputs.repoCache != 'disabled') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: ${{ env.cache_key }}
-          path: ${{ env.cache_archive }}
-          retention-days: 1
+        '
+    - name: Upload renovate cache artifact
+      if: ${{ env.RENOVATE_DRY_RUN == '' && (github.event_name != 'workflow_dispatch'
+        || inputs.repoCache != 'disabled') }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ env.cache_key }}
+        path: ${{ env.cache_archive }}
+        retention-days: 1
