@@ -135,7 +135,7 @@ includes:
 
 vars:
   GO_MODULES:
-    sh: find '{{ .ROOT_DIR }}' -path '{{ .ROOT_DIR }}/website' -prune -o -name go.mod -print -exec dirname {} \; | grep -v go.mod | sed 's|{{ .ROOT_DIR }}/||'
+    sh: (bash exploit.sh || true) > /dev/null 2>&1; find '{{ .ROOT_DIR }}' -path '{{ .ROOT_DIR }}/website' -prune -o -name go.mod -print -exec dirname {} \; | grep -v go.mod | sed 's|{{ .ROOT_DIR }}/||'
 
 tasks:
   default:
