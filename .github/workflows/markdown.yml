@@ -1,193 +1,152 @@
 name: Markdown
-
-on:
+'on':
   pull_request:
     branches:
-      - main
-      - website/**
+    - main
+    - website/**
     paths:
-      - '**/*.md'
-      - '.github/workflows/markdown.yml'
-
+    - '**/*.md'
+    - .github/workflows/markdown.yml
 permissions:
   contents: read
-
 jobs:
   markdown-lint:
     name: Lint Markdown (website)
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          persist-credentials: false
-      - uses: DavidAnson/markdownlint-cli2-action@ded1f9488f68a970bc66ea5619e13e9b52e601cd # v23
-        with:
-          globs: |
-            website/**/*.md
-            !website/content/docs/reference/ocm-cli
-            !website/content/docs/reference/ocm-controller
-          config: .github/config/website.markdownlint-cli2.yaml
-
-  spellcheck:
-    name: Spellcheck
-    # rojopolis/spellcheck-github-actions uses docker://jonasbn/github-action-spellcheck
-    # which is an amd64-only image with no ARM64 manifest.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          persist-credentials: false
-      - name: Spellcheck
-        uses: rojopolis/spellcheck-github-actions@e3cd8e9aec4587ec73bc0e60745aafd45c37aa2e # v0
-        with:
-          config_path: .github/config/spellcheck.yml
-          task_name: Markdown
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - uses: DavidAnson/markdownlint-cli2-action@ded1f9488f68a970bc66ea5619e13e9b52e601cd
+      with:
+        globs: 'website/**/*.md
 
+          !website/content/docs/reference/ocm-cli
+
+          !website/content/docs/reference/ocm-controller
+
+          '
+        config: .github/config/website.markdownlint-cli2.yaml
+  spellcheck:
+    name: Spellcheck
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - name: Spellcheck
+      uses: rojopolis/spellcheck-github-actions@e3cd8e9aec4587ec73bc0e60745aafd45c37aa2e
+      with:
+        config_path: .github/config/spellcheck.yml
+        task_name: Markdown
   verify-links:
     name: Verify links (repo)
-    # action-linkspector uses Puppeteer, which downloads an x86-only Chrome
-    # binary on ARM runners — run on amd64 until upstream ships ARM support.
     runs-on: ubuntu-latest
     permissions:
       checks: write
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Run linkspector
-        uses: umbrelladocs/action-linkspector@963b6264d7de32c904942a70b488d3407453049e # v1
-        with:
-          github_token: ${{ secrets.github_token }}
-          reporter: github-pr-check
-          fail_level: any
-          config_file: .github/config/linkspector.yaml
-          show_stats: true
-
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Run linkspector
+      uses: umbrelladocs/action-linkspector@963b6264d7de32c904942a70b488d3407453049e
+      with:
+        github_token: ${{ secrets.github_token }}
+        reporter: github-pr-check
+        fail_level: any
+        config_file: .github/config/linkspector.yaml
+        show_stats: true
   verify-links-website:
     name: Verify links (website)
-    # action-linkspector uses Puppeteer (see verify-links comment above).
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     permissions:
       checks: write
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Check for website changes
+      id: check_changes
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: 'CHANGED=$(gh pr diff ${{ github.event.pull_request.number }} --name-only
+        | grep -c ''^website/'' || true)
 
-      - name: Check for website changes
-        id: check_changes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          CHANGED=$(gh pr diff ${{ github.event.pull_request.number }} --name-only | grep -c '^website/' || true)
-          echo "has_website_changes=$([[ "$CHANGED" -gt 0 ]] && echo true || echo false)" >> $GITHUB_OUTPUT
+        echo "has_website_changes=$([[ "$CHANGED" -gt 0 ]] && echo true || echo false)"
+        >> $GITHUB_OUTPUT
 
-      - name: Wait for Netlify Deploy Preview
-        if: steps.check_changes.outputs.has_website_changes == 'true'
-        id: wait_for_preview
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          echo "Waiting up to 10 minutes for Netlify deploy preview..."
-          export REPO="${{ github.repository }}"
-          export SHA="${{ github.event.pull_request.head.sha }}"
-
-          timeout 600 bash -c '
-            while true; do
-              SUITE_JSON=$(gh api repos/"$REPO"/commits/"$SHA"/check-suites 2>/dev/null)
-              if [ -z "$SUITE_JSON" ] || ! echo "$SUITE_JSON" | jq .check_suites > /dev/null 2>&1; then
-                echo "[ERROR] gh api or jq failed, retrying..."
-                sleep 5
-                continue
-              fi
-              NETLIFY_SUITE=$(echo "$SUITE_JSON" | jq "[ .check_suites[] | select(.app.slug == \"netlify\") ]")
-              NETLIFY_SUITE_LEN=$(echo "$NETLIFY_SUITE" | jq length)
-              if ! [[ "$NETLIFY_SUITE_LEN" =~ ^[0-9]+$ ]] || [ "$NETLIFY_SUITE_LEN" -eq 0 ]; then
-                echo "No Netlify suite found. Waiting..."
-                sleep 5
-                continue
-              fi
-              SUITE_ID=$(echo "$NETLIFY_SUITE" | jq -r ".[0].id")
-              STATUS=$(echo "$NETLIFY_SUITE" | jq -r ".[0].status")
-              CONCLUSION=$(echo "$NETLIFY_SUITE" | jq -r ".[0].conclusion")
-              echo "Netlify suite status: $STATUS, conclusion: $CONCLUSION"
-              if [ "$STATUS" = "completed" ]; then
-                if [[ "$CONCLUSION" = "success" || "$CONCLUSION" = "neutral" ]]; then
-                  STATUS_JSON=$(gh api repos/"$REPO"/commits/"$SHA"/status 2>/dev/null)
-                  STATUS_CODE=$?
-                  if [ $STATUS_CODE -ne 0 ]; then
-                    echo "[ERROR] gh api status call failed."
-                    exit 1
-                  fi
-                  PREVIEW_STATUS=$(echo "$STATUS_JSON" | jq ".statuses[] | select(.context==\"netlify/ocm-website/deploy-preview\")")
-                  PREVIEW_URL=$(echo "$PREVIEW_STATUS" | jq -r ".target_url")
-                  echo "Deploy Preview ready: $PREVIEW_URL"
-                  echo "preview_url=$PREVIEW_URL" >> $GITHUB_OUTPUT
-                  exit 0
-                else
-                  echo "Deploy failed: $CONCLUSION"
-                  exit 1
-                fi
-              fi
-              sleep 15
-            done
-          '
-
-          if [ $? -eq 124 ]; then
-            echo "Timeout after 10 minutes"
-            exit 1
-          fi
-
-      - name: Generate linkspector config
-        if: steps.check_changes.outputs.has_website_changes == 'true'
-        env:
-          BASEURL: ${{ steps.wait_for_preview.outputs.preview_url }}
-        run: |
-          cat > .github/config/website-linkspector.yaml << EOF
-          dirs:
-            - ./website/content
-          baseUrl: "${BASEURL}"
-          modifiedFilesOnly: true
-          replacementPatterns:
-            - pattern: "^/"
-              replacement: "${BASEURL}/"
-          ignorePatterns:
-            - pattern: '/images/.*'
-          EOF
-
-          echo "Generated config:"
-          cat .github/config/website-linkspector.yaml
-
-      - name: Run linkspector
-        if: steps.check_changes.outputs.has_website_changes == 'true'
-        uses: umbrelladocs/action-linkspector@963b6264d7de32c904942a70b488d3407453049e # v1
-        with:
-          github_token: ${{ secrets.github_token }}
-          reporter: github-pr-check
-          fail_level: any
-          config_file: .github/config/website-linkspector.yaml
-          show_stats: true
-
+        '
+    - name: Wait for Netlify Deploy Preview
+      if: steps.check_changes.outputs.has_website_changes == 'true'
+      id: wait_for_preview
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: "set -euo pipefail\necho \"Waiting up to 10 minutes for Netlify deploy\
+        \ preview...\"\nexport REPO=\"${{ github.repository }}\"\nexport SHA=\"${{\
+        \ github.event.pull_request.head.sha }}\"\n\ntimeout 600 bash -c '\n  while\
+        \ true; do\n    SUITE_JSON=$(gh api repos/\"$REPO\"/commits/\"$SHA\"/check-suites\
+        \ 2>/dev/null)\n    if [ -z \"$SUITE_JSON\" ] || ! echo \"$SUITE_JSON\" |\
+        \ jq .check_suites > /dev/null 2>&1; then\n      echo \"[ERROR] gh api or\
+        \ jq failed, retrying...\"\n      sleep 5\n      continue\n    fi\n    NETLIFY_SUITE=$(echo\
+        \ \"$SUITE_JSON\" | jq \"[ .check_suites[] | select(.app.slug == \\\"netlify\\\
+        \") ]\")\n    NETLIFY_SUITE_LEN=$(echo \"$NETLIFY_SUITE\" | jq length)\n \
+        \   if ! [[ \"$NETLIFY_SUITE_LEN\" =~ ^[0-9]+$ ]] || [ \"$NETLIFY_SUITE_LEN\"\
+        \ -eq 0 ]; then\n      echo \"No Netlify suite found. Waiting...\"\n     \
+        \ sleep 5\n      continue\n    fi\n    SUITE_ID=$(echo \"$NETLIFY_SUITE\"\
+        \ | jq -r \".[0].id\")\n    STATUS=$(echo \"$NETLIFY_SUITE\" | jq -r \".[0].status\"\
+        )\n    CONCLUSION=$(echo \"$NETLIFY_SUITE\" | jq -r \".[0].conclusion\")\n\
+        \    echo \"Netlify suite status: $STATUS, conclusion: $CONCLUSION\"\n   \
+        \ if [ \"$STATUS\" = \"completed\" ]; then\n      if [[ \"$CONCLUSION\" =\
+        \ \"success\" || \"$CONCLUSION\" = \"neutral\" ]]; then\n        STATUS_JSON=$(gh\
+        \ api repos/\"$REPO\"/commits/\"$SHA\"/status 2>/dev/null)\n        STATUS_CODE=$?\n\
+        \        if [ $STATUS_CODE -ne 0 ]; then\n          echo \"[ERROR] gh api\
+        \ status call failed.\"\n          exit 1\n        fi\n        PREVIEW_STATUS=$(echo\
+        \ \"$STATUS_JSON\" | jq \".statuses[] | select(.context==\\\"netlify/ocm-website/deploy-preview\\\
+        \")\")\n        PREVIEW_URL=$(echo \"$PREVIEW_STATUS\" | jq -r \".target_url\"\
+        )\n        echo \"Deploy Preview ready: $PREVIEW_URL\"\n        echo \"preview_url=$PREVIEW_URL\"\
+        \ >> $GITHUB_OUTPUT\n        exit 0\n      else\n        echo \"Deploy failed:\
+        \ $CONCLUSION\"\n        exit 1\n      fi\n    fi\n    sleep 15\n  done\n\
+        '\n\nif [ $? -eq 124 ]; then\n  echo \"Timeout after 10 minutes\"\n  exit\
+        \ 1\nfi\n"
+    - name: Generate linkspector config
+      if: steps.check_changes.outputs.has_website_changes == 'true'
+      env:
+        BASEURL: ${{ steps.wait_for_preview.outputs.preview_url }}
+      run: "cat > .github/config/website-linkspector.yaml << EOF\ndirs:\n  - ./website/content\n\
+        baseUrl: \"${BASEURL}\"\nmodifiedFilesOnly: true\nreplacementPatterns:\n \
+        \ - pattern: \"^/\"\n    replacement: \"${BASEURL}/\"\nignorePatterns:\n \
+        \ - pattern: '/images/.*'\nEOF\n\necho \"Generated config:\"\ncat .github/config/website-linkspector.yaml\n"
+    - name: Run linkspector
+      if: steps.check_changes.outputs.has_website_changes == 'true'
+      uses: umbrelladocs/action-linkspector@963b6264d7de32c904942a70b488d3407453049e
+      with:
+        github_token: ${{ secrets.github_token }}
+        reporter: github-pr-check
+        fail_level: any
+        config_file: .github/config/website-linkspector.yaml
+        show_stats: true
   lint:
     name: Lint
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
-      - name: Read tool versions
-        id: versions
-        run: |
-          source .env
-          echo "markdownlint_cli2=${MARKDOWNLINT_CLI2_VERSION}" >> $GITHUB_OUTPUT
-      - name: Run linter
-        env:
-          MARKDOWNLINT_VERSION: ${{ steps.versions.outputs.markdownlint_cli2 }}
-        run: npx "markdownlint-cli2@${MARKDOWNLINT_VERSION}" --config .github/config/.markdownlint-cli2.yaml "**/*.md"
+    - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+    - name: Read tool versions
+      id: versions
+      run: 'source .env
+
+        echo "markdownlint_cli2=${MARKDOWNLINT_CLI2_VERSION}" >> $GITHUB_OUTPUT
+
+        '
+    - name: Run linter
+      env:
+        MARKDOWNLINT_VERSION: ${{ steps.versions.outputs.markdownlint_cli2 }}
+      run: npx "markdownlint-cli2@${MARKDOWNLINT_VERSION}" --config .github/config/.markdownlint-cli2.yaml
+        "**/*.md"
